@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -21,7 +20,8 @@ import (
 )
 
 const (
-	agentTimeout      = 2 * time.Minute
+	// long enough for a few trips across the desk: every action has a limit of its own
+	agentTimeout      = 5 * time.Minute
 	agentModelTimeout = 45 * time.Second
 	controlTimeout    = 10 * time.Second
 )
@@ -32,24 +32,6 @@ const agentRules = `You can act by calling functions. The user's words did not m
 - If a function fails, try another way if there is one, otherwise say what went wrong.
 - If no function can do it, say so in one short sentence. Never say you did something unless a function confirmed it.
 - When you are done, answer in one or two short spoken sentences.`
-
-var (
-	agentActionsMu sync.RWMutex
-	agentActions   agent.Actions
-)
-
-// SetAgentActions gives the agent its abilities. Without any it can only talk.
-func SetAgentActions(actions agent.Actions) {
-	agentActionsMu.Lock()
-	defer agentActionsMu.Unlock()
-	agentActions = actions
-}
-
-func getAgentActions() agent.Actions {
-	agentActionsMu.RLock()
-	defer agentActionsMu.RUnlock()
-	return agentActions
-}
 
 // AgentEnabled reports whether unmatched requests go to the agent.
 func AgentEnabled() bool {
@@ -70,7 +52,14 @@ func AskAgent(ctx context.Context, esn, text string, started func()) (agent.Repl
 	if err != nil {
 		return agent.Reply{}, err
 	}
-	messages := []agent.Message{{Role: agent.RoleSystem, Text: agentPrompt(cfg, model.name, time.Now())}}
+	a := agent.Agent{Model: model, MaxSteps: cfg.Voice.AgentMaxSteps, OnStart: started}
+	prompt := agentPrompt(cfg, model.name, time.Now())
+	if l := labFor(esn); l != nil {
+		// the lab knows how long each of its actions may take
+		a.Actions, a.ActionTimeout = l, agentTimeout
+		prompt += "\n\n" + l.prompt()
+	}
+	messages := []agent.Message{{Role: agent.RoleSystem, Text: prompt}}
 	if cfg.Knowledge.SaveChat {
 		for _, old := range vars.GetRememberedChat(esn).Chats {
 			// pictures are kept as chats without text
@@ -81,7 +70,6 @@ func AskAgent(ctx context.Context, esn, text string, started func()) (agent.Repl
 	}
 	messages = append(messages, agent.Message{Role: agent.RoleUser, Text: text})
 
-	a := agent.Agent{Model: model, Actions: getAgentActions(), MaxSteps: cfg.Voice.AgentMaxSteps, OnStart: started}
 	reply, err := a.Do(ctx, messages)
 	for _, step := range reply.Steps {
 		outcome := "ok"
@@ -120,29 +108,40 @@ var robotFor = botconn.Get
 // AnswerWithAgent serves an unmatched voice request from the robot, start to finish.
 func AnswerWithAgent(req interface{}, esn, text string) {
 	logger.Println("Asking the agent for device " + esn + "...")
+	var robot *vector.Vector
+	var reply agent.Reply
 	started := false
-	err := func() error {
-		ctx, cancel := context.WithTimeout(context.Background(), agentTimeout)
-		defer cancel()
-		robot, err := robotFor(esn)
-		if err != nil {
+	turn := newTurn(context.Background(), esn)
+	err := func() (err error) {
+		defer turn.end()
+		turn.wait()
+		if robot, err = robotFor(esn); err != nil {
 			return err
 		}
-		if _, err := robot.Conn.BatteryState(ctx, &vectorpb.BatteryStateRequest{}); err != nil {
+		if _, err = robot.Conn.BatteryState(turn.ctx, &vectorpb.BatteryStateRequest{}); err != nil {
 			return err
 		}
-		reply, err := AskAgent(ctx, esn, text, func() {
+		reply, err = AskAgent(turn.ctx, esn, text, func() {
 			started = true
 			// the robot waits for an answer to its request, and actions can take a while
 			IntentPass(req, "intent_greeting_hello", text, map[string]string{}, false)
 		})
-		if err != nil || reply.Text == "" {
-			return err
-		}
-		return sayReply(robot, text, reply.Text)
+		return err
 	}()
-	if err == nil {
+	if turn.replaced() {
+		// he was asked for something else meanwhile, so nothing more is said about this
+		if !started {
+			IntentPass(req, "intent_system_unmatched", text, map[string]string{"": ""}, false)
+		}
 		return
+	}
+	if err == nil {
+		if reply.Text == "" || leftAsleep(reply.Steps) {
+			return
+		}
+		if err = sayReply(robot, text, reply.Text); err == nil {
+			return
+		}
 	}
 	logger.Println("Agent error: " + err.Error())
 	logger.LogUI("Agent error: " + err.Error())

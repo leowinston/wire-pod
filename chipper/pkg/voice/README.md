@@ -16,16 +16,13 @@ Order: plugins, custom intents, exact command, best command above the limit, age
 Scores how much of a sentence a command covers. Filler words don't count, and neither do the words a command is expected to come with (a timer's length, a city, a name). Those lists are in `words.go`. If a good sentence scores too low, add its words there and the sentence to `match_test.go`.
 
 ## agent
-Runs a request in steps. Abilities plug in through one interface:
+Runs a request in steps. What it can do is whatever the [lab](../lab/README.md) offers at that moment, looked up for every request, so an add-on registered there needs nothing here. The lab checks the arguments and keeps its own limits, and the agent is told when it refuses. With the lab off, the agent can only talk. `ttr/lab.go` is the link between the two.
 
-```go
-type Actions interface {
-	List(ctx context.Context) []Action // name, description, JSON schema
-	Run(ctx context.Context, name string, args json.RawMessage) (string, error)
-}
-```
+- A new sentence ends the request before it, and the movement that went with it.
+- With several robots, only the lab's own robot gets the `robot_` actions.
+- After he goes to sleep, he doesn't speak, because that would wake him.
 
-Pass yours to `ttr.SetAgentActions`. Until something does, the agent can only talk. `ttr.AskAgent` runs a request from text alone, without a robot.
+In simulator mode the agent gets every sentence he hears, because the built-in commands are carried out by a real robot's own software. A rule about those exact words goes first. The match limit, the voices and `commands` do nothing there. `ttr.AskAgent` runs a request from text alone.
 
 ## speech
 To add a voice, implement `speech.Voice` (text in, 16-bit mono PCM out) and call `speech.Register`. It then shows up in the settings.

@@ -17,6 +17,7 @@ import (
 	pb "github.com/digital-dream-labs/api/go/chipperpb"
 	"github.com/fforchino/vector-go-sdk/pkg/vector"
 	"github.com/fforchino/vector-go-sdk/pkg/vectorpb"
+	"github.com/kercre123/wire-pod/chipper/pkg/lab"
 	"github.com/kercre123/wire-pod/chipper/pkg/vars"
 	"github.com/kercre123/wire-pod/chipper/pkg/voice/agent"
 	"github.com/kercre123/wire-pod/chipper/pkg/voice/speech"
@@ -117,18 +118,74 @@ func (f *fakeRobot) ExternalAudioStreamPlayback(context.Context, ...grpc.CallOpt
 	return fakeAudio{log: f.log}, nil
 }
 
-type fakeActions struct{ log *journal }
-
-func (fakeActions) List(context.Context) []agent.Action {
-	return []agent.Action{
-		{Name: "robot.go_to", Description: "Drives somewhere", Parameters: json.RawMessage(`{"type":"object","properties":{"target":{"type":"string"}}}`)},
-		{Name: "robot.sleep", Description: "Sleeps"},
-	}
+// labBody is a robot for the lab. It drives until it gets there or is stopped.
+type labBody struct {
+	log      *journal
+	arrive   chan struct{}
+	commands []string
 }
 
-func (f fakeActions) Run(_ context.Context, name string, args json.RawMessage) (string, error) {
-	f.log.add("run " + name + " " + string(args))
-	return "ok", nil
+func (b *labBody) Kind() string { return "test" }
+
+func (b *labBody) Run(ctx context.Context, host lab.Host) {
+	host.Connection(true, "test body")
+	host.State(map[string]any{"docked": true})
+	<-ctx.Done()
+}
+
+func (b *labBody) Capabilities() []lab.Capability {
+	var out []lab.Capability
+	for _, c := range b.commands {
+		out = append(out, lab.Capability{Command: c})
+	}
+	return out
+}
+
+func (b *labBody) Do(ctx context.Context, command string, args json.RawMessage) error {
+	b.log.add("do " + command + " " + string(args))
+	if command == "go_to" && b.arrive != nil {
+		select {
+		case <-b.arrive:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+func (b *labBody) Stop(context.Context) error {
+	b.log.add("stop")
+	return nil
+}
+
+func newLab(t *testing.T, log *journal, s lab.Settings) (*lab.Lab, *labBody) {
+	t.Helper()
+	body := &labBody{log: log, commands: []string{"go_to", "say", "sleep", "drive"}}
+	l, err := lab.New(s, body, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go l.Run(ctx)
+	eventually(t, "the body", func() bool { return len(l.Robot().State) > 0 })
+	lab.SetCurrent(l)
+	t.Cleanup(func() { cancel(); lab.SetCurrent(nil) })
+	return l, body
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatal("waited too long for " + what)
+}
+
+func call(id, name, args string) string {
+	data, _ := json.Marshal(args)
+	return `{"role":"assistant","tool_calls":[{"id":"` + id + `","type":"function","function":{"name":"` + name + `","arguments":` + string(data) + `}}]}`
 }
 
 // provider is an OpenAI-compatible server that plays back answers.
@@ -174,11 +231,10 @@ func setup(t *testing.T, robot *fakeRobot, answers ...string) (*journal, *provid
 		c.Voice.MatchThreshold = 0.7
 		c.Voice.AgentEnable = true
 	})
-	SetAgentActions(fakeActions{log})
+	newLab(t, log, lab.Settings{Mode: lab.ModeReal, Robot: esn})
 	robotFor = func(string) (*vector.Vector, error) { return &vector.Vector{Conn: robot}, nil }
 	t.Cleanup(func() {
 		server.Close()
-		SetAgentActions(nil)
 		vars.ClearRememberedChats()
 		vars.UpdateConfig(func(c *vars.APIConfig) { *c = old })
 	})
@@ -200,11 +256,11 @@ func intents(t *testing.T) []vars.JsonIntent {
 
 func TestRequestGoesToTheAgentAndIsDoneInSteps(t *testing.T) {
 	log, p, req := setup(t, &fakeRobot{},
-		`{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"robot_go_to","arguments":"{\"target\":\"dock\"}"}}]}`,
-		`{"role":"assistant","tool_calls":[{"id":"b","type":"function","function":{"name":"robot_sleep","arguments":""}}]}`,
-		`{"role":"assistant","content":"On my way. Good night!"}`,
+		call("a", "robot_go_to", `{"target":"dock"}`),
+		call("b", "robot_drive", `{"mm":-50}`),
+		`{"role":"assistant","content":"I am home. Good night!"}`,
 	)
-	text := "Go home and then go to sleep until nine"
+	text := "Go home and then back up a little bit for me"
 	if ProcessTextAll(req, text, intents(t), true) {
 		t.Fatal("a built-in command took it", log.all())
 	}
@@ -215,10 +271,10 @@ func TestRequestGoesToTheAgentAndIsDoneInSteps(t *testing.T) {
 
 	want := []string{
 		"intent intent_greeting_hello",
-		`run robot.go_to {"target":"dock"}`,
-		"run robot.sleep {}",
+		`do go_to {"target":"dock"}`,
+		`do drive {"mm":-50}`,
 		"got control",
-		"say On my way.",
+		"say I am home.",
 		"say Good night!",
 		"release control",
 	}
@@ -227,16 +283,16 @@ func TestRequestGoesToTheAgentAndIsDoneInSteps(t *testing.T) {
 	}
 
 	first, last := p.asked[0], p.asked[2]
-	if p.paths[0] != "/v1/chat/completions" || first["model"] != "test-model" || len(first["tools"].([]any)) != 2 {
+	if p.paths[0] != "/v1/chat/completions" || first["model"] != "test-model" || len(first["tools"].([]any)) != 5 {
 		t.Errorf("first request: %s %v", p.paths[0], first)
 	}
 	system := first["messages"].([]any)[0].(map[string]any)["content"].(string)
-	if !strings.Contains(system, "Never say you did something") || !strings.Contains(system, "It is now") {
+	if !strings.Contains(system, "Never say you did something") || !strings.Contains(system, "It is now") || !strings.Contains(system, `{"docked":true}`) {
 		t.Errorf("instructions: %s", system)
 	}
 	history := last["messages"].([]any)
 	result := history[len(history)-1].(map[string]any)
-	if result["role"] != "tool" || result["tool_call_id"] != "b" || result["content"] != "ok" {
+	if result["role"] != "tool" || result["tool_call_id"] != "b" || result["content"] != "done" {
 		t.Errorf("last message: %v", result)
 	}
 }
@@ -298,10 +354,10 @@ func TestAgentErrors(t *testing.T) {
 	})
 	t.Run("provider fails after an action", func(t *testing.T) {
 		log, _, req := setup(t, &fakeRobot{},
-			`{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"robot_sleep","arguments":"{}"}}]}`)
+			call("a", "robot_sleep", "{}"))
 		AnswerWithAgent(req, esn, "sleep a while")
 		// the robot's request was already answered, so it must not be answered twice
-		if got := log.all(); !slices.Equal(got, []string{"intent intent_greeting_hello", "run robot.sleep {}"}) {
+		if got := log.all(); !slices.Equal(got, []string{"intent intent_greeting_hello", "do sleep {}"}) {
 			t.Errorf("%q", got)
 		}
 	})

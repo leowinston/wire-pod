@@ -18,6 +18,7 @@ import (
 	"github.com/kercre123/wire-pod/chipper/pkg/lab/labstart"
 	"github.com/kercre123/wire-pod/chipper/pkg/logger"
 	"github.com/kercre123/wire-pod/chipper/pkg/vars"
+	"github.com/kercre123/wire-pod/chipper/pkg/voice/voicehttp"
 	"github.com/kercre123/wire-pod/chipper/pkg/webguard"
 )
 
@@ -47,6 +48,10 @@ func run() error {
 	mux.Handle("/", http.FileServer(http.Dir("webroot")))
 	// wire-pod's own front page is about real robots
 	mux.Handle("GET /{$}", http.RedirectHandler("/lab.html", http.StatusTemporaryRedirect))
+	// the pages for the agent and its AI provider
+	for _, name := range []string{"get_voice", "set_voice", "get_kg_api", "set_kg_api", "delete_chats"} {
+		mux.HandleFunc("/api/"+name, voicehttp.Handler)
+	}
 	if err := labstart.Start(context.Background(), mux); err != nil {
 		return err
 	}

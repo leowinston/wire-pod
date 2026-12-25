@@ -14,6 +14,8 @@ Then open the page that draws him. He connects by himself, and http://localhost:
 
 This needs no robot and no speech libraries. The full wire-pod does the same with `WIREPOD_MODE=simulator`.
 
+To talk to him, open http://localhost:8080/voice.html, switch the agent on and give it an AI provider under Server Settings. A model on your own computer works too, as a custom provider. Then type to him on the page that draws him.
+
 In simulator mode wire-pod listens on this computer only. It doesn't open the ports that robots use, and only the dorm page may be his body.
 
 ## Settings
