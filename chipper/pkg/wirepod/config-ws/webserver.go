@@ -43,6 +43,10 @@ func apiHandler(w http.ResponseWriter, r *http.Request) {
 		handleSetKGAPI(w, r)
 	case "get_kg_api":
 		handleGetKGAPI(w)
+	case "set_voice":
+		handleSetVoice(w, r)
+	case "get_voice":
+		handleGetVoice(w)
 	case "set_stt_info":
 		handleSetSTTInfo(w, r)
 	case "get_download_status":

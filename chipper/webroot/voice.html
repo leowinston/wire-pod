@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <title>Wire-Pod Voice</title>
+  <!-- Meta Apple tags for a PWA like experience. -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#1e1e1e">
+  <link rel="stylesheet" type="text/css" href="css/style.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" type="text/css" href="/fontawesome/css/fa-solid.min.css" />
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="Thu, 01 Jan 1970 00:00:00 GMT">
+</head>
+
+<body>
+  <div id="outer">
+    <div id="content" class="">
+      <h1>Voice</h1>
+      <hr />
+      <div class="main-nav-parent">
+        <div class="main-nav-child">
+          <a href="index.html"><i class="fa-solid fa-reply"></i><br />Back</a>
+        </div>
+      </div>
+      <hr />
+      <form id="voiceForm">
+        <h2>Match limit</h2>
+        <small class="desc">How much of a sentence a built-in command has to cover. Below the limit, the sentence goes to
+          the agent. Exact commands always work. With the limit off, one matching word is enough, as in "turn the
+          lights <b>back</b> on".</small><br />
+        <small class="desc" id="noScore" style="display: none">The limit only works in English for now, so it does
+          nothing in the language you use.</small>
+        <p>
+          <input type="checkbox" id="limitOn" />
+          <label class="checkbox-label" for="limitOn">Use a match limit</label>
+        </p>
+        <p>
+          <label for="limit">Limit:</label>
+          <input type="range" id="limit" min="5" max="100" step="5" />
+          <span id="limitValue"></span>
+        </p>
+        <hr class="small-hr" />
+
+        <h2>Agent</h2>
+        <small class="desc">Handles what no built-in command covers, in as many steps as it needs. It uses the AI provider
+          from <a href="setup.html">Server Settings</a>. OpenAI, Together and Custom work, Houndify doesn't.</small>
+        <p>
+          <input type="checkbox" id="agentOn" />
+          <label class="checkbox-label" for="agentOn">Send unmatched sentences to the agent</label>
+        </p>
+        <small class="desc" id="agentNotReady" style="display: none">The agent is on but has no AI provider yet.</small>
+        <hr class="small-hr" />
+
+        <h2>Voice for AI replies</h2>
+        <small class="desc">Built-in replies always use Vector's own voice, because the robot makes those itself. If
+          another voice fails, he uses his own.</small><br />
+        <select id="speaker"></select>
+        <hr class="small-hr" />
+
+        <h2>Built-in commands</h2>
+        <small class="desc">Keep a command, let the agent have it instead, or turn it off.</small>
+        <div id="commands"></div>
+      </form>
+      <hr class="small-hr" />
+      <button onclick="saveVoice()">Apply Settings</button>
+      <div id="voiceStatus"></div>
+    </div>
+  </div>
+</body>
+<script src="./js/ui.js"></script>
+<script src="./js/voice.js"></script>
+
+</html>

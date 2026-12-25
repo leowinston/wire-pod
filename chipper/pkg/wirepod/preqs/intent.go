@@ -43,6 +43,11 @@ func (s *Server) ProcessIntent(req *vtt.IntentRequest) (*vtt.IntentResponse, err
 		return nil, nil
 	}
 	if !successMatched {
+		if ttr.AgentEnabled() {
+			ttr.AnswerWithAgent(req, req.Device, transcribedText)
+			logger.Println("Bot " + speechReq.Device + " request served.")
+			return nil, nil
+		}
 		if vars.Config().Knowledge.IntentGraph && vars.Config().Knowledge.Enable {
 			logger.Println("Making LLM request for device " + req.Device + "...")
 			_, err := ttr.StreamingKGSim(req, req.Device, transcribedText, false)

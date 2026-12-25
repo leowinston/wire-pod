@@ -50,8 +50,9 @@ type APIConfig struct {
 		EPConfig bool   `json:"epconfig"`
 		Port     string `json:"port"`
 	} `json:"server"`
-	HasReadFromEnv   bool `json:"hasreadfromenv"`
-	PastInitialSetup bool `json:"pastinitialsetup"`
+	Voice            VoiceConfig `json:"voice"`
+	HasReadFromEnv   bool        `json:"hasreadfromenv"`
+	PastInitialSetup bool        `json:"pastinitialsetup"`
 }
 
 func Config() APIConfig {
