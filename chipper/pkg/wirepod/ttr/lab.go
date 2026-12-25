@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +42,11 @@ func labFor(esn string) *labActions {
 		robot = simulatedESN
 	}
 	return &labActions{Lab: l, ownRobot: strings.EqualFold(esn, robot)}
+}
+
+// simulated reports whether this is the robot without a real body. l may be nil.
+func (l *labActions) simulated() bool {
+	return l != nil && l.ownRobot && l.Settings.Mode == lab.ModeSimulator
 }
 
 func (l *labActions) List(context.Context) []agent.Action {
@@ -126,7 +132,10 @@ func answerSimulated(turn *turn, l *lab.Lab, text string) {
 	say := reply.Text
 	if err != nil {
 		logger.LogUI("Agent error: " + err.Error())
-		say = "Something went wrong before I could finish. Wire-pod's log says what."
+		// the simulator has no page for the log, so its window and the lab page say it
+		fmt.Println("Agent error: " + err.Error())
+		l.Events.Publish("agent.failed", "agent", map[string]any{"error": err.Error()})
+		say = sorry(err)
 	}
 	if leftAsleep(reply.Steps) {
 		return

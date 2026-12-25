@@ -53,8 +53,9 @@ func AskAgent(ctx context.Context, esn, text string, started func()) (agent.Repl
 		return agent.Reply{}, err
 	}
 	a := agent.Agent{Model: model, MaxSteps: cfg.Voice.AgentMaxSteps, OnStart: started}
-	prompt := agentPrompt(cfg, model.name, time.Now())
-	if l := labFor(esn); l != nil {
+	l := labFor(esn)
+	prompt := agentPrompt(cfg, model.name, time.Now(), l.simulated())
+	if l != nil {
 		// the lab knows how long each of its actions may take
 		a.Actions, a.ActionTimeout = l, agentTimeout
 		prompt += "\n\n" + l.prompt()
@@ -92,13 +93,18 @@ func AskAgent(ctx context.Context, esn, text string, started func()) (agent.Repl
 	return reply, nil
 }
 
-func agentPrompt(cfg vars.APIConfig, model string, now time.Time) string {
+func agentPrompt(cfg vars.APIConfig, model string, now time.Time, simulated bool) string {
 	prompt := strings.TrimSpace(cfg.Knowledge.OpenAIPrompt)
 	if prompt == "" {
 		prompt = "You are a helpful, animated robot called Vector. Keep the response concise yet informative."
 	}
-	// the same speech and animation rules as other AI replies, so he keeps his character
-	prompt = CreatePrompt(prompt, model, false)
+	if simulated {
+		// he has no animations to offer
+		prompt += "\n\nEverything you say is spoken, so use no lists, emoji or formatting."
+	} else {
+		// the same speech and animation rules as other AI replies, so he keeps his character
+		prompt = CreatePrompt(prompt, model, false)
+	}
 	return prompt + "\n\n" + agentRules + "\n\nIt is now " + now.Format("Monday, January 2 2006, 3:04 PM MST (2006-01-02T15:04:05Z07:00)") + "."
 }
 
@@ -247,7 +253,7 @@ type agentModel struct {
 }
 
 func newAgentModel(cfg vars.APIConfig) (agentModel, error) {
-	conf := openai.DefaultConfig(cfg.Knowledge.Key)
+	conf := openai.DefaultConfig(strings.TrimSpace(cfg.Knowledge.Key))
 	model := strings.TrimSpace(cfg.Knowledge.Model)
 	switch cfg.Knowledge.Provider {
 	case "openai":
@@ -305,6 +311,9 @@ func (m agentModel) Next(ctx context.Context, messages []agent.Message, actions 
 		req.Messages = append(req.Messages, out)
 	}
 	resp, err := m.client.CreateChatCompletion(ctx, req)
+	for try := 1; try < 3 && badToolCall(err); try++ {
+		resp, err = m.client.CreateChatCompletion(ctx, req)
+	}
 	if err != nil {
 		return agent.Message{}, err
 	}
@@ -321,6 +330,36 @@ func (m agentModel) Next(ctx context.Context, messages []agent.Message, actions 
 		msg.Calls = append(msg.Calls, agent.Call{ID: call.ID, Name: name, Args: call.Function.Arguments})
 	}
 	return msg, nil
+}
+
+// badToolCall reports that the model wrote a call the provider couldn't read. Some
+// providers, like Groq, answer that with an error. Asking again can help.
+func badToolCall(err error) bool {
+	var api *openai.APIError
+	return errors.As(err, &api) && api.HTTPStatusCode == http.StatusBadRequest &&
+		(api.Code == "tool_use_failed" || strings.Contains(api.Message, "tool call validation failed"))
+}
+
+// sorry is what he says when a request failed, with the reason if it is one that the
+// person talking to him can do something about.
+func sorry(err error) string {
+	status := 0
+	var api *openai.APIError
+	var other *openai.RequestError
+	if errors.As(err, &api) {
+		status = api.HTTPStatusCode
+	} else if errors.As(err, &other) {
+		status = other.HTTPStatusCode
+	}
+	switch status {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return "My AI provider didn't accept the key."
+	case http.StatusNotFound:
+		return "My AI provider doesn't know that model or address."
+	case http.StatusTooManyRequests:
+		return "I've asked my AI provider too much for now. Try again a bit later."
+	}
+	return "Something went wrong before I could finish. Wire-pod's page says what."
 }
 
 // toolNames maps action names to the letters, digits, _ and - that providers accept.
