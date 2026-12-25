@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <title>Vector lab</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <link rel="stylesheet" type="text/css" href="css/style.css" />
+  <link rel="stylesheet" type="text/css" href="css/lab.css" />
+</head>
+
+<body class="lab">
+  <header>
+    <h1>Vector lab</h1>
+    <p id="connection" role="status">Connecting to wire-pod…</p>
+    <button id="stop" type="button" disabled>Stop Vector</button>
+  </header>
+  <p id="problem" role="alert" hidden></p>
+  <main id="panels" hidden>
+    <section>
+      <h2>Right now</h2>
+      <dl id="state"></dl>
+    </section>
+    <section>
+      <h2>Live events</h2>
+      <ol id="events"></ol>
+    </section>
+    <section>
+      <h2>Actions</h2>
+      <ul id="actions"></ul>
+    </section>
+    <section>
+      <h2>Rules</h2>
+      <ul id="rules"></ul>
+      <details>
+        <summary>Add a rule</summary>
+        <form id="new-rule">
+          <label>Name <input name="name" required maxlength="100" placeholder="Two taps say hello" /></label>
+          <label>When this happens <input name="on" required list="event-names" placeholder="cube.tapped" /></label>
+          <datalist id="event-names"></datalist>
+          <label>Only if the event has (JSON, optional) <input name="match" placeholder='{"count":2}' /></label>
+          <label>Only while (JSON, optional) <input name="while" placeholder='{"cube.up_axis":"+z"}' /></label>
+          <label>Do this <select name="action" required></select></label>
+          <label>With (JSON) <textarea name="args" rows="3"></textarea></label>
+          <button type="submit">Add rule</button>
+        </form>
+      </details>
+    </section>
+  </main>
+  <script src="js/lab.js"></script>
+</body>
+
+</html>

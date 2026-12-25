@@ -42,3 +42,5 @@
 /whisper.cpp
 .DS_Store
 /chipper/openaiChats.json
+/chipper/labSettings.json
+/chipper/labRules.json
