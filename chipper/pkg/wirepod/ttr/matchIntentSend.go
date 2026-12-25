@@ -261,6 +261,8 @@ func ProcessTextAll(req interface{}, voiceText string, intents []vars.JsonIntent
 		botSerial = req3.Device
 	}
 	var successMatched bool = false
+	// what he hears now goes before what the agent is still doing for him
+	endTurn(botSerial)
 	voiceText = strings.ToLower(voiceText)
 	pluginMatched := pluginFunctionHandler(req, voiceText, botSerial)
 	customIntentMatched := customIntentHandler(req, voiceText, botSerial)

@@ -19,6 +19,7 @@ import (
 	"github.com/kercre123/wire-pod/chipper/pkg/lab/simbody"
 	"github.com/kercre123/wire-pod/chipper/pkg/logger"
 	"github.com/kercre123/wire-pod/chipper/pkg/vars"
+	ttr "github.com/kercre123/wire-pod/chipper/pkg/wirepod/ttr"
 )
 
 // SocketPath is where the simulated body connects.
@@ -82,6 +83,9 @@ func Start(ctx context.Context, mux *http.ServeMux) error {
 	}
 	mux.Handle("/api/lab/", l.Handler())
 	lab.SetCurrent(l)
+	if s.Mode == lab.ModeSimulator {
+		ttr.AnswerSimulator(ctx, l)
+	}
 	go l.Run(ctx)
 	fmt.Println("Vector lab is on, mode " + s.Mode + ": http://localhost:" + vars.WebPort + "/lab.html")
 	return nil

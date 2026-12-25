@@ -237,6 +237,20 @@ func (r *Rules) check(rule Rule) error {
 	return nil
 }
 
+// About reports whether a rule that is on now is about exactly what this event says: it
+// names something in the event's data, and all of it fits. An agent leaves those to the
+// rule. A rule for every event of that name, like "he heard anything", doesn't count.
+func (r *Rules) About(e Event) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, rule := range r.rules {
+		if rule.Enabled && rule.On == e.Name && len(rule.Match) > 0 && matches(rule.Match, e.Data) && matches(rule.While, e.state) {
+			return true
+		}
+	}
+	return false
+}
+
 // run starts rules until ctx ends.
 func (r *Rules) run(ctx context.Context) {
 	events, cancel := r.bus.Subscribe(1024)

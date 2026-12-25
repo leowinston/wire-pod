@@ -146,3 +146,22 @@ func RequireJSON(w http.ResponseWriter, r *http.Request) bool {
 	}
 	return true
 }
+
+// MaskKey is what a settings page shows in place of a saved key.
+func MaskKey(key string) string {
+	if key == "" {
+		return ""
+	}
+	if len(key) <= 8 {
+		return "********"
+	}
+	return "********" + key[len(key)-4:]
+}
+
+// UnmaskKey returns the saved key when the page sent its mask back unchanged.
+func UnmaskKey(submitted, current string) string {
+	if submitted != "" && submitted == MaskKey(current) {
+		return current
+	}
+	return submitted
+}
