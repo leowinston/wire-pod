@@ -1,6 +1,7 @@
 package webserver
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kercre123/wire-pod/chipper/pkg/lab/labstart"
 	"github.com/kercre123/wire-pod/chipper/pkg/logger"
 	"github.com/kercre123/wire-pod/chipper/pkg/scripting"
 	"github.com/kercre123/wire-pod/chipper/pkg/vars"
@@ -452,14 +454,18 @@ func StartWebServer() {
 		webRoot = http.FileServer(http.Dir("./webroot"))
 	}
 	http.Handle("/", DisableCachingAndSniffing(webRoot))
+	if err := labstart.Start(context.Background(), http.DefaultServeMux); err != nil {
+		fmt.Println("Error starting the lab: " + err.Error())
+		os.Exit(1)
+	}
 	fmt.Printf("Starting webserver at port " + vars.WebPort + " (http://localhost:" + vars.WebPort + ")\n")
 	srv := &http.Server{
 		Addr:              ":" + vars.WebPort,
-		Handler:           webguard.Guard(http.DefaultServeMux),
+		Handler:           labstart.Wrap(webguard.Guard(http.DefaultServeMux)),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
-	if err := srv.ListenAndServe(); err != nil {
+	if err := labstart.Serve(srv); err != nil {
 		logger.Println("Error binding to " + vars.WebPort + ": " + err.Error())
 		if vars.Packaged {
 			logger.ErrMsg("FATAL: Wire-pod was unable to bind to port " + vars.WebPort + ". Another process is likely using it. Exiting.")

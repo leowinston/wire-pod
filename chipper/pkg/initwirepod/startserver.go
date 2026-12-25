@@ -15,6 +15,7 @@ import (
 	chipperpb "github.com/digital-dream-labs/api/go/chipperpb"
 	"github.com/digital-dream-labs/api/go/jdocspb"
 	"github.com/digital-dream-labs/api/go/tokenpb"
+	"github.com/kercre123/wire-pod/chipper/pkg/lab/labstart"
 	"github.com/kercre123/wire-pod/chipper/pkg/logger"
 	"github.com/kercre123/wire-pod/chipper/pkg/mdnshandler"
 	chipperserver "github.com/kercre123/wire-pod/chipper/pkg/servers/chipper"
@@ -111,9 +112,16 @@ func BeginWirepodSpecific(sttInitFunc func() error, sttHandlerFunc interface{}, 
 	// begin wirepod stuff
 	vars.Init()
 	var err error
+	if err = labstart.Load(os.Getenv); err != nil {
+		// don't guess which mode was meant: one of them opens ports
+		fmt.Println(err)
+		os.Exit(1)
+	}
 	voiceProcessor, err = wp.New(sttInitFunc, sttHandlerFunc, voiceProcessorName)
 	wpweb.SttInitFunc = sttInitFunc
-	go sdkWeb.BeginServer()
+	if !labstart.Simulator() {
+		go sdkWeb.BeginServer()
+	}
 	http.HandleFunc("/api-chipper/", ChipperHTTPApi)
 	if err != nil {
 		return err
@@ -194,6 +202,10 @@ func loadChipperCert(cfg vars.APIConfig) (tls.Certificate, error) {
 }
 
 func StartChipper() {
+	if labstart.Simulator() {
+		logger.Println("Simulator mode: not listening for robots")
+		return
+	}
 	cfg := vars.Config()
 	if cfg.Server.EPConfig && runtime.GOOS != "android" {
 		go mdnshandler.PostmDNS()
