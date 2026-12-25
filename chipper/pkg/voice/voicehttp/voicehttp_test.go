@@ -1,4 +1,4 @@
-package webserver
+package voicehttp
 
 import (
 	"encoding/json"
@@ -14,13 +14,16 @@ import (
 func TestVoiceSettings(t *testing.T) {
 	vars.ApiConfigPath = filepath.Join(t.TempDir(), "apiConfig.json")
 	vars.IntentList = []vars.JsonIntent{{Name: "a"}, {Name: "b"}, {Name: "a"}}
-	vars.UpdateConfig(func(c *vars.APIConfig) { c.STT.Language = "en-US"; c.Weather.Key = "keep me" })
+	vars.UpdateConfig(func(c *vars.APIConfig) {
+		*c = vars.APIConfig{}
+		c.STT.Language, c.Weather.Key = "en-US", "keep me"
+	})
 
 	post := func(body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, "/api/set_voice", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
-		apiHandler(w, r)
+		Handler(w, r)
 		return w
 	}
 	for _, bad := range []string{`{"match_threshold":1.5}`, `{"match_threshold":-1}`, `{"speaker":"nobody"}`,
@@ -40,7 +43,7 @@ func TestVoiceSettings(t *testing.T) {
 	vars.UpdateConfig(func(c *vars.APIConfig) { *c = vars.APIConfig{} })
 	vars.ReadConfig()
 	w := httptest.NewRecorder()
-	apiHandler(w, httptest.NewRequest(http.MethodGet, "/api/get_voice", nil))
+	Handler(w, httptest.NewRequest(http.MethodGet, "/api/get_voice", nil))
 	var got struct {
 		Settings   vars.VoiceConfig
 		Commands   []string
@@ -60,5 +63,32 @@ func TestVoiceSettings(t *testing.T) {
 	}
 	if vars.Config().Weather.Key != "keep me" {
 		t.Error("lost another setting")
+	}
+}
+
+func TestProviderSettings(t *testing.T) {
+	vars.ApiConfigPath = filepath.Join(t.TempDir(), "apiConfig.json")
+	post := func(body string) {
+		r := httptest.NewRequest(http.MethodPost, "/api/set_kg_api", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		if Handler(w, r); w.Code != http.StatusOK {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	get := func() string {
+		w := httptest.NewRecorder()
+		Handler(w, httptest.NewRequest(http.MethodGet, "/api/get_kg_api", nil))
+		return w.Body.String()
+	}
+	post(`{"enable":true,"provider":"custom","key":"a-made-up-key","endpoint":"http://localhost:1/v1","model":"m"}`)
+	page := get()
+	if strings.Contains(page, "a-made-up") || !strings.Contains(page, `"********-key"`) {
+		t.Error("the page got the key:", page)
+	}
+	// saving the page again sends the mask back
+	post(page)
+	if k := vars.Config().Knowledge; k.Key != "a-made-up-key" || k.Model != "m" {
+		t.Errorf("%+v", k)
 	}
 }

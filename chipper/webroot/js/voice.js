@@ -27,6 +27,7 @@ async function loadVoice() {
   const data = await response.json();
   const settings = (voiceSettings = data.settings);
   const limit = settings.match_threshold || 0;
+  byId("simulatorNote").style.display = data.simulator ? "block" : "none";
 
   byId("limitOn").checked = limit > 0;
   byId("limit").value = Math.round((limit || data.recommended_threshold) * 100);

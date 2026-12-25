@@ -19,6 +19,7 @@ import (
 	"github.com/kercre123/wire-pod/chipper/pkg/logger"
 	"github.com/kercre123/wire-pod/chipper/pkg/scripting"
 	"github.com/kercre123/wire-pod/chipper/pkg/vars"
+	"github.com/kercre123/wire-pod/chipper/pkg/voice/voicehttp"
 	"github.com/kercre123/wire-pod/chipper/pkg/webguard"
 	"github.com/kercre123/wire-pod/chipper/pkg/wirepod/localization"
 	processreqs "github.com/kercre123/wire-pod/chipper/pkg/wirepod/preqs"
@@ -41,14 +42,8 @@ func apiHandler(w http.ResponseWriter, r *http.Request) {
 		handleSetWeatherAPI(w, r)
 	case "get_weather_api":
 		handleGetWeatherAPI(w)
-	case "set_kg_api":
-		handleSetKGAPI(w, r)
-	case "get_kg_api":
-		handleGetKGAPI(w)
-	case "set_voice":
-		handleSetVoice(w, r)
-	case "get_voice":
-		handleGetVoice(w)
+	case "set_kg_api", "get_kg_api", "set_voice", "get_voice", "delete_chats":
+		voicehttp.Handler(w, r)
 	case "set_stt_info":
 		handleSetSTTInfo(w, r)
 	case "get_download_status":
@@ -63,8 +58,6 @@ func apiHandler(w http.ResponseWriter, r *http.Request) {
 		handleGetDebugLogs(w)
 	case "is_running":
 		handleIsRunning(w)
-	case "delete_chats":
-		handleDeleteChats(w)
 	case "get_ota":
 		handleGetOTA(w, r)
 	case "get_version_info":
@@ -222,7 +215,7 @@ func handleSetWeatherAPI(w http.ResponseWriter, r *http.Request) {
 	} else {
 		vars.UpdateConfig(func(c *vars.APIConfig) {
 			c.Weather.Enable = true
-			c.Weather.Key = unmaskKey(strings.TrimSpace(config.Key), c.Weather.Key)
+			c.Weather.Key = webguard.UnmaskKey(strings.TrimSpace(config.Key), c.Weather.Key)
 			c.Weather.Provider = config.Provider
 		})
 	}
@@ -233,33 +226,8 @@ func handleSetWeatherAPI(w http.ResponseWriter, r *http.Request) {
 func handleGetWeatherAPI(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	weather := vars.Config().Weather
-	weather.Key = maskKey(weather.Key)
+	weather.Key = webguard.MaskKey(weather.Key)
 	json.NewEncoder(w).Encode(weather)
-}
-
-func handleSetKGAPI(w http.ResponseWriter, r *http.Request) {
-	if !webguard.RequireJSON(w, r) {
-		return
-	}
-	kg := vars.Config().Knowledge
-	if err := json.NewDecoder(r.Body).Decode(&kg); err != nil {
-		fmt.Println(err)
-		http.Error(w, "invalid request body", http.StatusBadRequest)
-		return
-	}
-	vars.UpdateConfig(func(c *vars.APIConfig) {
-		kg.Key = unmaskKey(kg.Key, c.Knowledge.Key)
-		c.Knowledge = kg
-	})
-	vars.WriteConfigToDisk()
-	fmt.Fprint(w, "Changes successfully applied.")
-}
-
-func handleGetKGAPI(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json")
-	kg := vars.Config().Knowledge
-	kg.Key = maskKey(kg.Key)
-	json.NewEncoder(w).Encode(kg)
 }
 
 func handleSetSTTInfo(w http.ResponseWriter, r *http.Request) {
@@ -315,8 +283,8 @@ func handleGetSTTInfo(w http.ResponseWriter) {
 func handleGetConfig(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	cfg := vars.Config()
-	cfg.Weather.Key = maskKey(cfg.Weather.Key)
-	cfg.Knowledge.Key = maskKey(cfg.Knowledge.Key)
+	cfg.Weather.Key = webguard.MaskKey(cfg.Weather.Key)
+	cfg.Knowledge.Key = webguard.MaskKey(cfg.Knowledge.Key)
 	json.NewEncoder(w).Encode(cfg)
 }
 
@@ -333,11 +301,6 @@ func handleGetDebugLogs(w http.ResponseWriter) {
 func handleIsRunning(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/plain")
 	w.Write([]byte("true"))
-}
-
-func handleDeleteChats(w http.ResponseWriter) {
-	vars.ClearRememberedChats()
-	fmt.Fprint(w, "done")
 }
 
 func handleGetOTA(w http.ResponseWriter, r *http.Request) {
@@ -546,23 +509,6 @@ func certHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Write(fileBytes)
 	}
-}
-
-func maskKey(key string) string {
-	if key == "" {
-		return ""
-	}
-	if len(key) <= 8 {
-		return "********"
-	}
-	return "********" + key[len(key)-4:]
-}
-
-func unmaskKey(submitted, current string) string {
-	if submitted != "" && submitted == maskKey(current) {
-		return current
-	}
-	return submitted
 }
 
 func anyEmpty(values ...string) bool {
