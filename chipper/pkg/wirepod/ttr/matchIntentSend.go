@@ -13,6 +13,7 @@ import (
 	"github.com/kercre123/wire-pod/chipper/pkg/logger"
 	"github.com/kercre123/wire-pod/chipper/pkg/scripting"
 	"github.com/kercre123/wire-pod/chipper/pkg/vars"
+	"github.com/kercre123/wire-pod/chipper/pkg/voice/match"
 	"github.com/kercre123/wire-pod/chipper/pkg/vtt"
 )
 
@@ -259,65 +260,51 @@ func ProcessTextAll(req interface{}, voiceText string, intents []vars.JsonIntent
 		req3 = str
 		botSerial = req3.Device
 	}
-	var matched int = 0
-	var intentNum int = 0
 	var successMatched bool = false
 	voiceText = strings.ToLower(voiceText)
 	pluginMatched := pluginFunctionHandler(req, voiceText, botSerial)
 	customIntentMatched := customIntentHandler(req, voiceText, botSerial)
 	if !customIntentMatched && !pluginMatched {
 		logger.Println("Not a custom intent")
-		// Look for a perfect match first
-		for _, b := range intents {
-			for _, c := range b.Keyphrases {
-				if voiceText == strings.ToLower(c) {
-					logger.Println("Bot " + botSerial + " Perfect match for intent " + b.Name + " (" + strings.ToLower(c) + ")")
-					if isOpus {
-						ParamChecker(req, b.Name, voiceText, botSerial)
-					} else {
-						prehistoricParamChecker(req, b.Name, voiceText)
-					}
-					successMatched = true
-					matched = 1
-					break
-				}
+		cfg := vars.Config()
+		found := match.Decide(voiceText, intents, match.Options{
+			Threshold: cfg.Voice.MatchThreshold,
+			Commands:  cfg.Voice.Commands,
+			Language:  cfg.STT.Language,
+		})
+		logMatch(botSerial, found)
+		if found.Matched {
+			if isOpus {
+				ParamChecker(req, found.Intent, voiceText, botSerial)
+			} else {
+				prehistoricParamChecker(req, found.Intent, voiceText)
 			}
-			if matched == 1 {
-				matched = 0
-				break
-			}
-			intentNum = intentNum + 1
-		}
-		// Not found? Then let's be happy with a bare substring search
-		if !successMatched {
-			intentNum = 0
-			matched = 0
-			for _, b := range intents {
-				for _, c := range b.Keyphrases {
-					if strings.Contains(voiceText, strings.ToLower(c)) && !b.RequireExactMatch {
-						logger.Println("Bot " + botSerial + " Partial match for intent " + b.Name + " (" + strings.ToLower(c) + ")")
-						if isOpus {
-							ParamChecker(req, b.Name, voiceText, botSerial)
-						} else {
-							prehistoricParamChecker(req, b.Name, voiceText)
-						}
-						successMatched = true
-						matched = 1
-						break
-					}
-				}
-				if matched == 1 {
-					matched = 0
-					break
-				}
-				intentNum = intentNum + 1
-			}
+			successMatched = true
 		}
 	} else {
 		logger.Println("This is a custom intent or plugin!")
 		successMatched = true
 	}
 	return successMatched
+}
+
+func logMatch(botSerial string, found match.Result) {
+	if found.Intent == "" {
+		return
+	}
+	about := found.Intent + " (" + found.Phrase + ")"
+	switch {
+	case found.GivenToAgent:
+		logger.Println("Bot " + botSerial + " Intent " + about + " is set to go to the agent")
+	case found.Exact:
+		logger.Println("Bot " + botSerial + " Perfect match for intent " + about)
+	case found.Matched && found.Score == 0:
+		logger.Println("Bot " + botSerial + " Partial match for intent " + about)
+	case found.Matched:
+		logger.Println("Bot " + botSerial + " Partial match for intent " + about + fmt.Sprintf(", score %.2f", found.Score))
+	default:
+		logger.Println("Bot " + botSerial + " Closest intent was " + about + fmt.Sprintf(", score %.2f is under the limit", found.Score))
+	}
 }
 
 func KnowledgeGraphResponseIG(req *vtt.IntentGraphRequest, spokenText string, queryText string) error {

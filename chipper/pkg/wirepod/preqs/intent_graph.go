@@ -60,6 +60,11 @@ func (s *Server) ProcessIntentGraph(req *vtt.IntentGraphRequest) (*vtt.IntentGra
 	// 	return nil, nil
 	// }
 	if !successMatched {
+		if ttr.AgentEnabled() {
+			ttr.AnswerWithAgent(req, req.Device, transcribedText)
+			logger.Println("Bot " + speechReq.Device + " request served.")
+			return nil, nil
+		}
 		if vars.Config().Knowledge.IntentGraph && vars.Config().Knowledge.Enable {
 			if vars.Config().Knowledge.Provider == "houndify" {
 				if len([]rune(transcribedText)) >= 8 {
