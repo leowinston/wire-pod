@@ -174,6 +174,56 @@ func TestSimulatorErrorIsSaid(t *testing.T) {
 	if !strings.Contains(log.all()[0], "Something went wrong") {
 		t.Errorf("%q", log.all())
 	}
+	events := l.Events.Recent()
+	if !slices.ContainsFunc(events, func(e lab.Event) bool {
+		reason, _ := e.Data["error"].(string)
+		return e.Name == "agent.failed" && strings.Contains(reason, "out of order")
+	}) {
+		t.Errorf("the lab page doesn't get the reason: %+v", events)
+	}
+}
+
+// Groq answers like this when the model writes a call that it can't read.
+const badCall = `!400 {"error":{"message":"Tool call validation failed","type":"invalid_request_error","code":"tool_use_failed","failed_generation":"x"}}`
+
+func TestBadToolCallsAreTriedAgain(t *testing.T) {
+	_, p, _ := setup(t, &fakeRobot{}, badCall, badCall, `{"role":"assistant","content":"Hi."}`, badCall, badCall, badCall)
+	if reply, err := AskAgent(context.Background(), esn, "hello", nil); err != nil || reply.Text != "Hi." {
+		t.Error(reply.Text, err)
+	}
+	if _, err := AskAgent(context.Background(), esn, "hello", nil); err == nil || len(p.asked) != 6 {
+		t.Errorf("%d requests, %v", len(p.asked), err)
+	}
+}
+
+func TestSorrySaysWhatHelps(t *testing.T) {
+	for answer, want := range map[string]string{
+		`!401 {"error":{"message":"Invalid API Key","code":"invalid_api_key"}}`: "didn't accept the key",
+		`!404 {"error":{"message":"no such model","code":"model_not_found"}}`:   "doesn't know that model",
+		`!404 <html>`: "doesn't know that model",
+		`!429 {"error":{"message":"slow down","code":"rate_limit_exceeded"}}`: "Try again a bit later",
+		badCall: "Something went wrong",
+	} {
+		_, _, _ = setup(t, &fakeRobot{}, answer, answer, answer)
+		_, err := AskAgent(context.Background(), esn, "hello", nil)
+		if err == nil || !strings.Contains(sorry(err), want) {
+			t.Errorf("%s: %v", answer, err)
+		}
+	}
+}
+
+func TestSimulatorIsNotOfferedAnimations(t *testing.T) {
+	_, p, _, _ := simulator(t, `{"role":"assistant","content":"Hi."}`, `{"role":"assistant","content":"Hi."}`)
+	vars.UpdateConfig(func(c *vars.APIConfig) { c.Knowledge.CommandsEnable = true })
+	for i, who := range []string{simulatedESN, esn} {
+		if _, err := AskAgent(context.Background(), who, "hello", nil); err != nil {
+			t.Fatal(err)
+		}
+		system := p.asked[i]["messages"].([]any)[0].(map[string]any)["content"].(string)
+		if strings.Contains(system, "playAnimation") != (who == esn) {
+			t.Errorf("%s: %s", who, system)
+		}
+	}
 }
 
 func TestSimulatorLeavesItsRulesAlone(t *testing.T) {

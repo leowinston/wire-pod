@@ -22,7 +22,7 @@ Runs a request in steps. What it can do is whatever the [lab](../lab/README.md) 
 - With several robots, only the lab's own robot gets the `robot_` actions.
 - After he goes to sleep, he doesn't speak, because that would wake him.
 
-In simulator mode the agent gets every sentence he hears, because the built-in commands are carried out by a real robot's own software. A rule about those exact words goes first. The match limit, the voices and `commands` do nothing there. `ttr.AskAgent` runs a request from text alone.
+In simulator mode the agent gets every sentence he hears, because the built-in commands are carried out by a real robot's own software. A rule about those exact words goes first. When a request fails he says so, and the reason is in the window wire-pod runs in and under Live events on the lab page. The match limit, the voices and `commands` do nothing there. `ttr.AskAgent` runs a request from text alone.
 
 ## speech
 To add a voice, implement `speech.Voice` (text in, 16-bit mono PCM out) and call `speech.Register`. It then shows up in the settings.

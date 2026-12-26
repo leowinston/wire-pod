@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -208,6 +209,14 @@ func (p *provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	// "!400 {...}" is an error with that status
+	if status, body, bad := strings.Cut(strings.TrimPrefix(p.answers[0], "!"), " "); bad && p.answers[0][0] == '!' {
+		code, _ := strconv.Atoi(status)
+		w.WriteHeader(code)
+		io.WriteString(w, body)
+		p.answers = p.answers[1:]
+		return
+	}
 	io.WriteString(w, `{"choices":[{"message":`+p.answers[0]+`}]}`)
 	p.answers = p.answers[1:]
 }
